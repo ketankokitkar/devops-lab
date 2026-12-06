@@ -4,7 +4,7 @@ A hands-on lab built from scratch in the AWS Console. A server in a **private su
 
 Region: **Mumbai (ap-south-1)**.
 
-![Architecture](screenshots/00-architecture.png)
+![Architecture](Screenshots/00-architecture.png)
 
 ## What this lab proves
 
