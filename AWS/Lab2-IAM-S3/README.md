@@ -45,9 +45,9 @@ Root MFA is already on. Work as root only for this step.
 4. Open the user, **Security credentials**, **Assign MFA device**, **Authenticator app**.
 5. Sign out of root and sign in as `ketan-admin`. Choose region **Asia Pacific (Mumbai)**. Do all later steps as this user.
 
-![IAM group](screenshots/01-iam-group.png)
+![IAM group](Screenshots/01-iam-group.png)
 
-![IAM user](screenshots/02-iam-user.png)
+![IAM user](Screenshots/02-iam-user.png)
 
 ## Step 2. Key pair
 
@@ -60,11 +60,12 @@ chmod 400 ~/.ssh/lab2-key.pem
 
 Never commit the `.pem` file.
 
-## Step 3. VPC, subnets, Internet Gateway, route tables
+## Step 3. VPC, subnets, Internet Gateway, route tables 
+(Refer Lab 1 for VPC creation in case of issues - https://github.com/ketankokitkar/devops-lab/tree/main/AWS/VPC-EC2-Lab)
 
 **VPC.** VPC console, **Create VPC**, choose **VPC only**. Name `lab2-vpc`, IPv4 CIDR `10.0.0.0/16`, no IPv6, tenancy Default. Create.
 
-![VPC](screenshots/03-vpc.png)
+![VPC](Screenshots/03-vpc.png)
 
 **Subnets.** **Subnets**, **Create subnet**, VPC `lab2-vpc`. Add two subnets in `ap-south-1a`:
 
@@ -73,11 +74,11 @@ Never commit the `.pem` file.
 | `lab2-public-subnet` | `10.0.1.0/24` |
 | `lab2-private-subnet` | `10.0.2.0/24` |
 
-![Subnets](screenshots/04-subnets.png)
+![Subnets](Screenshots/04-subnets.png)
 
 **Internet Gateway.** **Internet gateways**, **Create internet gateway**, name `lab2-igw`. Then **Actions**, **Attach to VPC**, choose `lab2-vpc`.
 
-![Internet Gateway](screenshots/05-internet-gateway.png)
+![Internet Gateway](Screenshots/05-internet-gateway.png)
 
 **Route tables.** **Route tables**, **Create route table**, VPC `lab2-vpc`. Create two: `lab2-public-rt` and `lab2-private-rt`.
 
@@ -93,7 +94,7 @@ Result:
 
 The VPC also has an unused **main** route table (created automatically, no subnets, only `local`). Leave it alone.
 
-![Public route table](screenshots/06-route-public.png)
+![Public route table](Screenshots/06-route-public.png)
 
 ## Step 4. S3 gateway endpoint
 
@@ -104,11 +105,11 @@ The VPC also has an unused **main** route table (created automatically, no subne
 3. VPC `lab2-vpc`. Route tables: tick **only** `lab2-private-rt`.
 4. Policy: **Full access**. Create endpoint.
 
-![S3 endpoint](screenshots/08-s3-endpoint.png)
+![S3 endpoint](Screenshots/08-s3-endpoint.png)
 
 The endpoint is attached to `lab2-private-rt` only. AWS adds the route for you. Open `lab2-private-rt` and check **Routes**. It now has the `local` route and a second route with destination `pl-...` and target `vpce-...`.
 
-![Private route table](screenshots/07-route-private.png)
+![Private route table](Screenshots/07-route-private.png)
 
 ## Step 5. Security groups
 
@@ -120,7 +121,7 @@ EC2, **Security Groups**, **Create security group**, VPC `lab2-vpc`.
 
 Create the web group first, because the private group refers to it.
 
-![Security groups](screenshots/09-security-group.png)
+![Security groups](Screenshots/09-security-group.png)
 
 ## Step 6. S3 bucket and test file
 
@@ -136,7 +137,7 @@ echo "hello from lab 2" > hello.txt
 
 Note the full name of the first bucket. It is used below as `<your-bucket-name>`.
 
-![S3 bucket](screenshots/10-s3-bucket.png)
+![S3 bucket](Screenshots/10-s3-bucket.png)
 
 ## Step 7. IAM policy and role
 
@@ -162,11 +163,11 @@ Note the full name of the first bucket. It is used below as `<your-bucket-name>`
 
 Name it `ab2-s3-read-one-bucket`.
 
-![IAM policy](screenshots/12-iam-policy.png)
+![IAM policy](Screenshots/12-iam-policy.png)
 
 **Role.** **Roles**, **Create role**, trusted entity **AWS service**, use case **EC2**. Attach `ab2-s3-read-one-bucket`. Name `lab2-ec2-s3-read-role`.
 
-![IAM role](screenshots/11-iam-role.png)
+![IAM role](Screenshots/11-iam-role.png)
 
 ## Step 8. Launch the two servers
 
@@ -188,7 +189,7 @@ Result:
 
 Note the web server's public IP and the private server's private IP. Both IPs differ on every run (the public IP changes when the server is stopped and started).
 
-![EC2 instances](screenshots/13-ec2-list.png)
+![EC2 instances](Screenshots/13-ec2-list.png)
 
 ## Step 9. Connect through the web server
 
@@ -223,7 +224,7 @@ aws s3 cp s3://$BUCKET/hello.txt .
 cat hello.txt
 ```
 
-![Allowed tests](screenshots/14-test-allowed.png)
+![Allowed tests](Screenshots/14-test-allowed.png)
 
 ### Denied: everything else
 
@@ -236,7 +237,7 @@ aws s3 cp up.txt s3://$BUCKET/up.txt
 
 Each command ends with `AccessDenied`: the role cannot list all buckets, cannot read another bucket, and cannot upload.
 
-![Denied tests](screenshots/15-test-denied.png)
+![Denied tests](Screenshots/15-test-denied.png)
 
 ### On the web server: no role, no access
 
@@ -262,7 +263,7 @@ Expected: `Unable to locate credentials`.
 aws s3 presign s3://$BUCKET/hello.txt --expires-in 300
 ```
 
-![Presigned URL](screenshots/17-presigned-url.png)
+![Presigned URL](Screenshots/17-presigned-url.png)
 
 ---
 
