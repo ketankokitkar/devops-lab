@@ -8,6 +8,20 @@ Region: **Mumbai (ap-south-1)**.
 
 *Architecture: users enter through the Internet Gateway and the ALB. The ALB sends traffic to healthy web servers in the private subnets. The Auto Scaling Group builds those servers from a Launch Template and the golden AMI, and replaces any that fail. The golden server in the public subnet doubles as the SSH jump host.*
 
+## How the pieces connect
+
+![How the pieces connect](screenshots/00-component-flow.png)
+
+*Build time (top row): the golden server becomes an AMI, the AMI goes into a Launch Template, and the Launch Template is what the Auto Scaling Group uses to start servers. Run time (bottom row): a user request goes to the ALB, then the Target Group, then a healthy web server. The ASG registers new servers in the Target Group, and the Target Group reports health back to the ASG, which replaces failed servers.*
+
+| Component | Answers | Input | Output |
+| --- | --- | --- | --- |
+| AMI | WHAT is inside a server (OS + app) | The golden server | An image ID |
+| Launch Template | HOW to start one server | AMI, instance type, key, security group | Settings the ASG uses |
+| Auto Scaling Group | HOW MANY servers, and WHERE | Launch Template, subnets, min/desired/max, scaling policy, health status | Running servers, registered in the Target Group |
+| Target Group | WHO gets traffic | Traffic from the ALB, servers from the ASG | Requests to healthy servers, health status to the ASG |
+| Application Load Balancer | The FRONT DOOR | User requests on HTTP 80 | Forwards to the Target Group |
+
 ## What this lab proves
 
 - The ALB is the only public entry point. The web servers have no public IP and no internet route.
