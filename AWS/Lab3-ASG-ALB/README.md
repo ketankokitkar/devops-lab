@@ -12,7 +12,9 @@ Region: **Mumbai (ap-south-1)**.
 
 ![How the pieces connect](screenshots/00-component-flow.png)
 
-*Build time (top row): the golden server becomes an AMI, the AMI goes into a Launch Template, and the Launch Template is what the Auto Scaling Group uses to start servers. Run time (bottom row): a user request goes to the ALB, then the Target Group, then a healthy web server. The ASG registers new servers in the Target Group, and the Target Group reports health back to the ASG, which replaces failed servers.*
+*Build time (top row): the golden server becomes an AMI, the AMI goes into a Launch Template, and the Launch Template is what the Auto Scaling Group uses to start servers.*
+
+*Run time (bottom row): a user request goes to the ALB, then the Target Group, then a healthy web server. The ASG registers new servers in the Target Group, and the Target Group reports health back to the ASG, which replaces failed servers.*
 
 | Component | Answers | Input | Output |
 | --- | --- | --- | --- |
