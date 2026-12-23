@@ -125,9 +125,16 @@ Created `lab4-efs` with a mount target in 1a. Mounting failed at first because t
 ![VPC DNS settings](images/25-vpc-dns-settings.png)
 ![EFS mounted and shared file](images/26-efs-mounted-and-shared-file.png)
 
-## Cost
+## Cost and clean-up
 
-The main cost drivers were the Multi-AZ primary, the read replica and the restored instance, followed by EFS and snapshots. All resources were created for the test and removed afterwards.
+The main cost drivers were the Multi-AZ primary, the read replica and the restored instance, followed by EFS and snapshots. Resources are torn down in dependency order:
+
+1. **RDS:** delete `lab4-mysql-replica1` and `lab4-mysql-restored1` first, then `lab4-mysql1` (a Multi-AZ primary cannot be deleted while replicas exist). Skip the final snapshot for a test instance.
+2. **Snapshots:** delete `lab4-manual-snap1` and the RDS automated backups. Manual snapshots are not removed with the instance.
+3. **EC2:** terminate `lab4-web-server` and `lab4-web-server-2`.
+4. **EBS:** delete `lab4-data`, the volume restored in 1b, and the snapshot `lab4-data-snap`. Volumes and snapshots are billed after the instance is gone.
+5. **EFS:** delete the mount target, wait until it is gone, then delete `lab4-efs`.
+6. **Networking:** delete the DB subnet groups, then the security groups, then the subnets and route tables, detach and delete `lab4-igw`, and finally delete `lab4-vpc`.
 
 ## Production hardening (not implemented in this lab)
 
