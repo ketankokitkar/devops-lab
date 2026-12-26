@@ -1,4 +1,4 @@
-# Highly Available MySQL on RDS with Read Scaling, Backup/Restore and Shared Storage
+# AWS Lab 4: Highly Available MySQL on RDS with Read Scaling, Backup/Restore and Shared Storage
 
 **Region:** ap-south-1 (Mumbai)
 **AWS services:** VPC, EC2, RDS (MySQL, Multi-AZ, read replica), EBS, EFS, Security Groups
