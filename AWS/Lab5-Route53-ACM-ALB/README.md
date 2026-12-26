@@ -1,4 +1,4 @@
-# HTTPS Web Tier on Custom Domain: Route 53, ACM, ALB and Auto Scaling
+# AWS Lab 5: HTTPS Web Tier on Custom Domain: Route 53, ACM, ALB and Auto Scaling
 
 **Region:** ap-south-1 (Mumbai)
 **AWS services:** Route 53, ACM, Application Load Balancer, EC2 Auto Scaling (launch template, golden AMI), VPC, Security Groups
