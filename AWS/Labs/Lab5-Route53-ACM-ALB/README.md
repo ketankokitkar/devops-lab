@@ -167,7 +167,7 @@ Order matters: the certificate cannot be deleted while the ALB uses it, and the 
 7. **ACM:** delete the ap-south-1 certificate, and any other certificate created for the lab.
 8. **Security groups:** delete `lab5-web-sg`, then `lab5-alb-sg` (and any leftover build group).
 9. **VPC:** delete `lab5-vpc`. This also removes the subnets, route tables and the internet gateway.
-10. **Domain:** keep it. Auto-renew is off. The next lab creates a new hosted zone, so the four new nameservers must be set on the domain again.
+10. **Domain:** We can reuse it.
 11. **Verify:** EC2 (instances, volumes, snapshots, AMIs), Load balancers, Route 53 and ACM are empty in ap-south-1, and Billing shows no new charges the next day.
 
 ## Production hardening
