@@ -26,9 +26,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 <!-- Template for a new lab:
 ### [Lab N: Title](LabN-Folder-Name/)
 
-**Problem:** ...
-**Built:** ...
-**Proof:** ...
+- **Problem:** ...
+- **Built:** ...
+- **Proof:** ...
 
 <img src="LabN-Folder-Name/images/00-architecture.png" alt="Lab N architecture" width="500">
 
@@ -37,17 +37,17 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 0: EC2 App Deployment](Lab0-EC2-App-Deployment/)
 
-**Problem:** get an application running on a server that is reachable from the internet.
-**Built:** a Node.js application on an EC2 instance behind a security group that exposes only the required ports.
-**Read it for:** the baseline deployment every later lab builds on.
+- **Problem:** get an application running on a server that is reachable from the internet.
+- **Built:** a Node.js application on an EC2 instance behind a security group that exposes only the required ports.
+- **Read it for:** the baseline deployment every later lab builds on.
 
 ---
 
 ### [Lab 1: VPC and EC2](Lab1-VPC-EC2/)
 
-**Problem:** separate internet-facing servers from internal ones, and still let the internal ones patch and call out.
-**Built:** a custom VPC (10.0.0.0/16) with a public subnet for a web server on an Elastic IP and a private subnet for a database host with no inbound path. A NAT Gateway gives the private tier outbound access only. Security groups and network ACLs are layered per tier.
-**Proof:** the web page is served through the Elastic IP, and the private server's outbound IP matches the NAT Gateway's address.
+- **Problem:** separate internet-facing servers from internal ones, and still let the internal ones patch and call out.
+- **Built:** a custom VPC (10.0.0.0/16) with a public subnet for a web server on an Elastic IP and a private subnet for a database host with no inbound path. A NAT Gateway gives the private tier outbound access only. Security groups and network ACLs are layered per tier.
+- **Proof:** the web page is served through the Elastic IP, and the private server's outbound IP matches the NAT Gateway's address.
 
 <img src="Lab1-VPC-EC2/images/architecture.png" alt="Lab 1 architecture" width="500">
 
@@ -55,9 +55,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 2: IAM and S3](Lab2-IAM-S3/)
 
-**Problem:** let a server read from S3 without access keys on the machine and without opening the bucket.
-**Built:** an EC2 instance role scoped to one bucket, a gateway endpoint so S3 traffic stays on the AWS network, IMDSv2 enforced, bucket versioning, and a presigned URL for time-limited sharing.
-**Proof:** the instance reads the bucket through its role; an instance without the role gets no access.
+- **Problem:** let a server read from S3 without access keys on the machine and without opening the bucket.
+- **Built:** an EC2 instance role scoped to one bucket, a gateway endpoint so S3 traffic stays on the AWS network, IMDSv2 enforced, bucket versioning, and a presigned URL for time-limited sharing.
+- **Proof:** the instance reads the bucket through its role; an instance without the role gets no access.
 
 <img src="Lab2-IAM-S3/images/00-architecture.png" alt="Lab 2 architecture" width="500">
 
@@ -65,9 +65,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 3: Auto Scaling and ALB](Lab3-ASG-ALB/)
 
-**Problem:** a single web server is a single point of failure and cannot absorb load.
-**Built:** a golden AMI, a launch template, an Application Load Balancer and an Auto Scaling group (min 2, desired 2, max 4) across two AZs with ELB health checks and CPU target tracking at 60%.
-**Proof:** the site stays up while an instance is replaced automatically.
+- **Problem:** a single web server is a single point of failure and cannot absorb load.
+- **Built:** a golden AMI, a launch template, an Application Load Balancer and an Auto Scaling group (min 2, desired 2, max 4) across two AZs with ELB health checks and CPU target tracking at 60%.
+- **Proof:** the site stays up while an instance is replaced automatically.
 
 <img src="Lab3-ASG-ALB/images/00-architecture.png" alt="Lab 3 architecture" width="500">
 
@@ -75,9 +75,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 4: Database and Storage](Lab4-Database-and-Storage/)
 
-**Problem:** a database has to survive a server or AZ loss, recover from mistakes and scale reads while staying off the internet.
-**Built:** RDS MySQL Multi-AZ in private subnets with a read replica, plus EBS and a shared EFS file system mounted on two servers.
-**Proof:** forced failover with the endpoint unchanged, restore from a manual snapshot, a replica that refuses writes, an EBS volume recreated in another AZ, and a file shared across servers.
+- **Problem:** a database has to survive a server or AZ loss, recover from mistakes and scale reads while staying off the internet.
+- **Built:** RDS MySQL Multi-AZ in private subnets with a read replica, plus EBS and a shared EFS file system mounted on two servers.
+- **Proof:** forced failover with the endpoint unchanged, restore from a manual snapshot, a replica that refuses writes, an EBS volume recreated in another AZ, and a file shared across servers.
 
 <img src="Lab4-Database-and-Storage/images/00-architecture.png" alt="Lab 4 architecture" width="500">
 
@@ -85,9 +85,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 5: Route 53, ACM and ALB](Lab5-Route53-ACM-ALB/)
 
-**Problem:** serve an application on a real domain over HTTPS with no server exposed directly.
-**Built:** `ketanlab.in` in a Route 53 hosted zone with Alias records, a DNS-validated ACM certificate terminated on the ALB, HTTP-to-HTTPS redirect, and a private Auto Scaling web tier launched from a golden AMI with no NAT.
-**Proof:** verified delegation, certificate issuance, the 301 redirect, traffic across both AZs and recovery after losing an instance.
+- **Problem:** serve an application on a real domain over HTTPS with no server exposed directly.
+- **Built:** `ketanlab.in` in a Route 53 hosted zone with Alias records, a DNS-validated ACM certificate terminated on the ALB, HTTP-to-HTTPS redirect, and a private Auto Scaling web tier launched from a golden AMI with no NAT.
+- **Proof:** verified delegation, certificate issuance, the 301 redirect, traffic across both AZs and recovery after losing an instance.
 
 <img src="Lab5-Route53-ACM-ALB/images/00-architecture.png" alt="Lab 5 architecture" width="500">
 
@@ -95,9 +95,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 6: Monitoring and Governance](Lab6-Monitoring-Governance/)
 
-**Problem:** know when a service breaks and be able to prove what changed.
-**Built:** CloudWatch alarms, dashboard and log-based metric filter feeding an SNS email topic, CloudTrail, AWS Config rules, Session Manager access without SSH, Parameter Store, and a cost budget.
-**Proof:** generated real 4xx and 5xx traffic, captured alarm state, logs and emails, and traced a deliberate security group change through CloudTrail and Config.
+- **Problem:** know when a service breaks and be able to prove what changed.
+- **Built:** CloudWatch alarms, dashboard and log-based metric filter feeding an SNS email topic, CloudTrail, AWS Config rules, Session Manager access without SSH, Parameter Store, and a cost budget.
+- **Proof:** generated real 4xx and 5xx traffic, captured alarm state, logs and emails, and traced a deliberate security group change through CloudTrail and Config.
 
 <img src="Lab6-Monitoring-Governance/images/00-architecture.png" alt="Lab 6 architecture" width="500">
 
@@ -105,9 +105,9 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 
 ### [Lab 7: Serverless Messaging](Lab7-Serverless-Messaging/)
 
-**Problem:** keep order processing working when a consumer is slow or fails, without one bad message blocking the rest.
-**Built:** an SNS topic fanning out to two SQS queues, a Lambda consumer, a dead-letter queue after three receives and a CloudWatch alarm that emails on any DLQ message.
-**Proof:** five valid orders processed, one poison order retried three times then moved to the DLQ, and the alarm email received.
+- **Problem:** keep order processing working when a consumer is slow or fails, without one bad message blocking the rest.
+- **Built:** an SNS topic fanning out to two SQS queues, a Lambda consumer, a dead-letter queue after three receives and a CloudWatch alarm that emails on any DLQ message.
+- **Proof:** five valid orders processed, one poison order retried three times then moved to the DLQ, and the alarm email received.
 
 <img src="Lab7-Serverless-Messaging/images/00-architecture.png" alt="Lab 7 architecture" width="500">
 
