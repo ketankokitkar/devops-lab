@@ -1,293 +1,222 @@
-# AWS Lab 2: IAM and S3 (private server reads one bucket with no keys)
+# AWS Lab 2: Least-Privilege S3 Access from a Private Subnet Using an IAM Role and an S3 Gateway Endpoint
 
-A hands-on lab built from scratch in the AWS Console. A server in a **private subnet** reads files from **one S3 bucket** using an **IAM role**, with no access keys stored on it.
-
-Region: **Mumbai (ap-south-1)**.
-
-![Architecture](Screenshots/00-architecture.png)
-
-## What this lab proves
-
-- A server gets AWS access from an IAM **role**, not from stored keys. The role gives it short-lived credentials.
-- The role allows exactly two things: list one bucket and read its files. Everything else is denied.
-- A second server in the same VPC with **no role** gets nothing, even though the network lets it reach S3.
-- The private server has no internet route. It reaches S3 only through a free **S3 gateway endpoint**, so no NAT Gateway is needed.
-
-## What you build
-
-| Piece | Name used |
-| --- | --- |
-| IAM group and user | `admins`, `ketan-admin` |
-| VPC | `lab2-vpc` (`10.0.0.0/16`) |
-| Subnets | `lab2-public-subnet` (`10.0.1.0/24`), `lab2-private-subnet` (`10.0.2.0/24`) |
-| Internet Gateway | `lab2-igw` |
-| Route tables | `lab2-public-rt`, `lab2-private-rt` |
-| S3 gateway endpoint | `lab2-vpce-s3` |
-| Key pair | `lab2-key` |
-| Security groups | `lab2-web-sg`, `lab2-private-sg` |
-| Buckets | `ketan-lab-2-<account-id>-ap-south-1-an` (with `hello.txt`) and `ketan-lab2-other-...` (empty, for the denied test) |
-| IAM policy and role | `ab2-s3-read-one-bucket`, `lab2-ec2-s3-read-role` |
-| Servers | `lab2-web-server`, `lab2-private-server` |
-
-> Note: the policy was typed as `ab2-s3-read-one-bucket` in my console (a typo for `lab2-`). The screenshots show that name, so this README uses it. Use `lab2-s3-read-one-bucket` if you repeat the lab.
-
-Use any names you like, but keep them consistent. Cost: no NAT Gateway and no Elastic IP, so only the two small servers cost money while running.
+- **Region:** ap-south-1 (Mumbai)
+- **AWS services:** IAM (group, user, policy, role, instance profile), VPC (subnets, route tables, S3 gateway endpoint, security groups), EC2, S3
+- **Tools:** AWS Console, AWS CLI v2 on the instance, OpenSSH (ProxyJump), instance metadata (IMDSv2)
+- **Provisioning:** AWS Console. Not codified as IaC (see Production hardening)
 
 ---
 
-## Step 1. IAM group and user
+## Summary
 
-Root MFA is already on. Work as root only for this step.
+I set up an EC2 instance in a private subnet that can read exactly one S3 bucket, with no access keys stored on it and no NAT gateway. The instance gets short-lived credentials from an IAM role attached at launch, and it reaches S3 through a gateway endpoint in its route table. A second instance in the public subnet has no role, so it gets nothing even though it sits in the same VPC. I proved the boundary with allowed and denied tests, then checked versioning and presigned URLs on the same bucket.
 
-1. IAM, **User groups**, **Create group**. Name `admins`, attach `AdministratorAccess`.
-2. **Users**, **Create user**. Name `ketan-admin`, tick **Provide user access to the AWS Management Console**, **I want to create an IAM user**, set a password.
-3. Add the user to `admins`. Do not create access keys.
-4. Open the user, **Security credentials**, **Assign MFA device**, **Authenticator app**.
-5. Sign out of root and sign in as `ketan-admin`. Choose region **Asia Pacific (Mumbai)**. Do all later steps as this user.
+---
 
-![IAM group](Screenshots/01-iam-group.png)
+## Architecture
 
-![IAM user](Screenshots/02-iam-user.png)
+![Lab 2 architecture](images/00-architecture.png)
 
-## Step 2. Key pair
+*A private server reads one bucket through its IAM role and the S3 gateway endpoint. The web server only acts as an SSH jump host.*
 
-EC2, **Key pairs**, **Create key pair**. Name `lab2-key`, RSA, `.pem`. On Ubuntu:
+<br>
 
-```bash
-cp /mnt/c/Users/<windows-user>/Downloads/lab2-key.pem ~/.ssh/
-chmod 400 ~/.ssh/lab2-key.pem
-```
+| Layer | Component |
+|---|---|
+| Identity | IAM group `admins` (AdministratorAccess), user `ketan-admin` with console access and MFA, no access keys |
+| Network | `lab2-vpc` 10.0.0.0/16, `lab2-public-subnet` 10.0.1.0/24, `lab2-private-subnet` 10.0.2.0/24 (ap-south-1a) |
+| Routing | `lab2-public-rt` with `0.0.0.0/0` to `lab2-igw`. `lab2-private-rt` with only the local route and the S3 prefix list to the endpoint |
+| S3 access path | Gateway endpoint `lab2-vpce-s3`, attached to `lab2-private-rt` only |
+| Firewalls | `lab2-web-sg`: SSH from my IP. `lab2-private-sg`: SSH from `lab2-web-sg` only |
+| Storage | S3 bucket with `hello.txt` (Block Public Access on, versioning enabled) and a second empty bucket for the denied test |
+| Permissions | Customer managed policy `ab2-s3-read-one-bucket`, role `lab2-ec2-s3-read-role` attached through an instance profile |
+| Compute | `lab2-web-server` (public IP, no role) and `lab2-private-server` (no public IP, role attached), Amazon Linux 2023, t3.micro |
 
-Never commit the `.pem` file.
+> **Note:** the policy is named `ab2-s3-read-one-bucket` in the console because of a typo when I created it (the diagram says `lab2-`). The screenshots show the real name.
 
-## Step 3. VPC, subnets, Internet Gateway, route tables 
-(Refer Lab 1 for VPC creation in case of issues - https://github.com/ketankokitkar/devops-lab/tree/main/AWS/VPC-EC2-Lab)
+---
 
-**VPC.** VPC console, **Create VPC**, choose **VPC only**. Name `lab2-vpc`, IPv4 CIDR `10.0.0.0/16`, no IPv6, tenancy Default. Create.
+## Design decisions
 
-![VPC](Screenshots/03-vpc.png)
+- **A role instead of access keys.** The instance receives temporary credentials through the instance metadata service and they rotate automatically. There is nothing on disk to leak, which I confirmed with `aws configure list` and by checking that `~/.aws` does not exist.
+- **Least privilege with two statements.** `s3:ListBucket` applies to the bucket ARN and `s3:GetObject` applies to `bucket/*`. They are separate because they act on different resource types. One statement on the bucket alone lets me list but not read.
+- **Read-only on purpose.** The role has no `PutObject`, so an upload from the instance fails. That is the intended result, and it limits the damage if the instance is compromised.
+- **Gateway endpoint instead of a NAT gateway.** The S3 gateway endpoint is a route to an AWS prefix list and it costs nothing. The private subnet has no internet route at all, and a NAT gateway would add an hourly and per-GB charge.
+- **Endpoint attached to the private route table only.** The public subnet keeps reaching S3 over the internet path and gets no benefit from the endpoint. Only the server that needs it gets the route.
+- **Private security group trusts a security group, not an IP.** `lab2-private-sg` allows SSH only from `lab2-web-sg`, so it keeps working when the web server's address changes.
+- **Jump host with the agent, not a copied key.** `ssh -J` with the key loaded in `ssh-agent` means the private key never leaves my laptop.
+- **Block Public Access stays on.** Attempting a bucket policy with `"Principal": "*"` is refused, which is the guard I want.
+- **IMDSv2 in the checks.** The metadata lookup uses a session token, which is the hardened version of the service.
+- **No root use.** I worked as `ketan-admin` with MFA and created no access keys.
 
-**Subnets.** **Subnets**, **Create subnet**, VPC `lab2-vpc`. Add two subnets in `ap-south-1a`:
-
-| Name | IPv4 CIDR |
-| --- | --- |
-| `lab2-public-subnet` | `10.0.1.0/24` |
-| `lab2-private-subnet` | `10.0.2.0/24` |
-
-![Subnets](Screenshots/04-subnets.png)
-
-**Internet Gateway.** **Internet gateways**, **Create internet gateway**, name `lab2-igw`. Then **Actions**, **Attach to VPC**, choose `lab2-vpc`.
-
-![Internet Gateway](Screenshots/05-internet-gateway.png)
-
-**Route tables.** **Route tables**, **Create route table**, VPC `lab2-vpc`. Create two: `lab2-public-rt` and `lab2-private-rt`.
-
-- `lab2-public-rt`: **Routes**, **Edit routes**, add destination `0.0.0.0/0`, target **Internet Gateway** `lab2-igw`. Then **Subnet associations**, **Edit**, tick `lab2-public-subnet`.
-- `lab2-private-rt`: **Subnet associations**, **Edit**, tick `lab2-private-subnet`. Add no internet route. It keeps only the `local` route for now.
-
-Result:
-
-| Route table | Associated subnet | Routes |
-| --- | --- | --- |
-| `lab2-public-rt` | `lab2-public-subnet` | `10.0.0.0/16` to `local`, `0.0.0.0/0` to `igw-...` (`lab2-igw`) |
-| `lab2-private-rt` | `lab2-private-subnet` | `10.0.0.0/16` to `local`, `pl-...` (S3 prefix list) to `vpce-...` (added in Step 4) |
-
-The VPC also has an unused **main** route table (created automatically, no subnets, only `local`). Leave it alone.
-
-![Public route table](Screenshots/06-route-public.png)
-
-## Step 4. S3 gateway endpoint
-
-**Endpoints**, **Create endpoint**.
-
-1. Name `lab2-vpce-s3`. Type **AWS services**.
-2. Search `s3` and select `com.amazonaws.ap-south-1.s3` with type **Gateway** (not Interface).
-3. VPC `lab2-vpc`. Route tables: tick **only** `lab2-private-rt`.
-4. Policy: **Full access**. Create endpoint.
-
-![S3 endpoint](Screenshots/08-s3-endpoint.png)
-
-The endpoint is attached to `lab2-private-rt` only. AWS adds the route for you. Open `lab2-private-rt` and check **Routes**. It now has the `local` route and a second route with destination `pl-...` and target `vpce-...`.
-
-![Private route table](Screenshots/07-route-private.png)
-
-## Step 5. Security groups
-
-EC2, **Security Groups**, **Create security group**, VPC `lab2-vpc`.
-
-| | `lab2-web-sg` | `lab2-private-sg` |
-| --- | --- | --- |
-| Inbound rule | SSH, TCP 22, source **My IP** | SSH, TCP 22, source **Custom**, then pick `lab2-web-sg` |
-
-Create the web group first, because the private group refers to it.
-
-![Security groups](Screenshots/09-security-group.png)
-
-## Step 6. S3 bucket and test file
-
-1. On your laptop:
-
-```bash
-echo "hello from lab 2" > hello.txt
-```
-
-2. S3, **Create bucket**, **General purpose**, name `ketan-lab-2`. The console adds your account ID and region, so the final name looks like `ketan-lab-2-<account-id>-ap-south-1-an`. Region `ap-south-1`. Keep **Block all public access** on. Create.
-3. Open the bucket, **Upload**, add `hello.txt`.
-4. Create a second, empty bucket (for example `ketan-lab-2-other`). It is used for the denied test.
-
-Note the full name of the first bucket. It is used below as `<your-bucket-name>`.
-
-![S3 bucket](Screenshots/10-s3-bucket.png)
-
-## Step 7. IAM policy and role
-
-**Policy.** IAM, **Policies**, **Create policy**, **JSON**. Replace `YOUR-BUCKET-NAME` in both places:
+Policy attached to the role (bucket name replaced):
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": "s3:ListBucket",
-      "Resource": "arn:aws:s3:::YOUR-BUCKET-NAME"
-    },
-    {
-      "Effect": "Allow",
-      "Action": "s3:GetObject",
-      "Resource": "arn:aws:s3:::YOUR-BUCKET-NAME/*"
-    }
+    { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::BUCKET" },
+    { "Effect": "Allow", "Action": "s3:GetObject",  "Resource": "arn:aws:s3:::BUCKET/*" }
   ]
 }
 ```
 
-Name it `ab2-s3-read-one-bucket`.
+---
 
-![IAM policy](Screenshots/12-iam-policy.png)
+## Implementation
 
-**Role.** **Roles**, **Create role**, trusted entity **AWS service**, use case **EC2**. Attach `ab2-s3-read-one-bucket`. Name `lab2-ec2-s3-read-role`.
-
-![IAM role](Screenshots/11-iam-role.png)
-
-## Step 8. Launch the two servers
-
-EC2, **Launch instances**. Amazon Linux 2023, `t3.micro`, key pair `lab2-key`, VPC `lab2-vpc`.
-
-| Setting | `lab2-web-server` | `lab2-private-server` |
-| --- | --- | --- |
-| Subnet | `lab2-public-subnet` | `lab2-private-subnet` |
-| Auto-assign public IP | Enable | Disable |
-| Security group | `lab2-web-sg` | `lab2-private-sg` |
-| IAM instance profile | None | `lab2-ec2-s3-read-role` |
-
-Result:
-
-| Server | Subnet | Public IP | Private IP | IAM role |
-| --- | --- | --- | --- | --- |
-| `lab2-web-server` | `lab2-public-subnet` | auto-assigned (`65.2.177.145` in my run) | `10.0.1.x` | none |
-| `lab2-private-server` | `lab2-private-subnet` | none | `10.0.2.103` in my run | `lab2-ec2-s3-read-role` |
-
-Note the web server's public IP and the private server's private IP. Both IPs differ on every run (the public IP changes when the server is stopped and started).
-
-![EC2 instances](Screenshots/13-ec2-list.png)
-
-## Step 9. Connect through the web server
-
-```bash
-eval "$(ssh-agent -s)"
-ssh-add ~/.ssh/lab2-key.pem
-ssh -J ec2-user@<WEB_PUBLIC_IP> ec2-user@<PRIVATE_IP>
-```
-
-`ssh-add` loads the key into the agent, so SSH uses it on every hop. Do not use `-i` with `-J`, because `-i` does not apply to the jump host.
-
-## Step 10. Tests
-
-### On the private server: the role works and no keys exist
-
-```bash
-export AWS_DEFAULT_REGION=ap-south-1
-TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
-curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/iam/security-credentials/; echo
-aws configure list
-ls ~/.aws
-```
-
-Expected: the role name `lab2-ec2-s3-read-role` (the policy inside it is `ab2-s3-read-one-bucket`), `iam-role` as the credential source, and `ls ~/.aws` says no such directory.
-
-### Allowed: read the bucket
-
-```bash
-BUCKET=<your-bucket-name>
-aws s3 ls s3://$BUCKET
-aws s3 cp s3://$BUCKET/hello.txt .
-cat hello.txt
-```
-
-![Allowed tests](Screenshots/14-test-allowed.png)
-
-### Denied: everything else
-
-```bash
-aws s3 ls
-aws s3 ls s3://<other-bucket-name>
-echo test > up.txt
-aws s3 cp up.txt s3://$BUCKET/up.txt
-```
-
-Each command ends with `AccessDenied`: the role cannot list all buckets, cannot read another bucket, and cannot upload.
-
-![Denied tests](Screenshots/15-test-denied.png)
-
-### On the web server: no role, no access
-
-```bash
-ssh ec2-user@<WEB_PUBLIC_IP>
-export AWS_DEFAULT_REGION=ap-south-1
-aws s3 ls s3://<your-bucket-name>
-```
-
-Expected: `Unable to locate credentials`.
-
-<!-- add screenshots/16-test-web-server.png after retaking, then uncomment -->
-<!-- ![Web server test](screenshots/16-test-web-server.png) -->
-
-### Extra S3 practice
-
-- **Versioning.** Enable it on the bucket, upload a changed `hello.txt`, and turn on **List versions** to see both copies.
-- **Lifecycle rule.** Look at the options in **Management**, **Create lifecycle rule** (move to Standard-IA after 30 days, expire after 365). Saving is optional.
-- **Block Public Access.** Saving a bucket policy with `"Principal": "*"` is refused, because Block Public Access is on.
-- **Presigned URL.** On the private server, create a temporary link to one private file and open it in a browser. It stops working after the time you set.
-
-```bash
-aws s3 presign s3://$BUCKET/hello.txt --expires-in 300
-```
-
-![Presigned URL](Screenshots/17-presigned-url.png)
+1. **Identity.** Created the `admins` group with AdministratorAccess and the `ketan-admin` user, enabled MFA, created no access keys and signed in as that user for everything else.
+2. **Network.** Created `lab2-vpc`, the two /24 subnets, `lab2-igw` and the two route tables. The public table has the default route to the internet gateway and the private table has only the local route.
+3. **Endpoint.** Created the S3 gateway endpoint `lab2-vpce-s3` for the region and attached it to `lab2-private-rt`. AWS added the prefix-list route automatically.
+4. **Security groups.** Created `lab2-web-sg` first, then `lab2-private-sg` referencing it.
+5. **Buckets.** Created the bucket, uploaded `hello.txt` and created a second empty bucket. Both keep Block Public Access on.
+6. **Policy and role.** Created the customer managed policy from the JSON above and a role for EC2 with that policy attached.
+7. **Servers.** Launched the web server in the public subnet with no role and the private server in the private subnet with no public IP and the role attached.
+8. **Access.** Loaded the key into `ssh-agent` and connected with `ssh -J ec2-user@<WEB_PUBLIC_IP> ec2-user@<PRIVATE_IP>`.
+9. **Tests.** Ran the allowed and denied checks from the private server, then versioning and a presigned URL.
 
 ---
 
-## Problems I hit and how I fixed them
+## Issues hit and fixes
 
-| Problem | Cause | Fix |
-| --- | --- | --- |
-| `Permission denied` with `ssh -i ... -J ...` | `-i` applies only to the last server, not the jump host | `ssh-add` the key and use `ssh -J` without `-i` |
-| `Permission denied` when running `ssh` from the web server to the private server | The `.pem` is only on my laptop, not on the web server | Always jump from the laptop with `-J`. Never copy the `.pem` to a server |
-| `ls` worked but `cp` was denied | Policy needs `s3:GetObject` on `bucket/*`, not only on the bucket | Add the second statement with `/*` |
-| Upload from the private server denied | The role is read-only on purpose | This is the expected result |
-| `Invalid length of parameter Key` on `presign` | The `BUCKET` variable was empty or the file name was missing | Set `BUCKET` again and include `/hello.txt` |
-| Public bucket policy would not save | Block Public Access is on | Expected. Leave it on |
-| Ubuntu could read the bucket | The AWS CLI on my laptop uses its own IAM user keys | Separate from the role. Keep keys private and delete them when not needed |
+| Issue | Cause | Fix |
+|---|---|---|
+| `Permission denied` with `ssh -i ... -J ...` | `-i` applies only to the last hop, not the jump host | Loaded the key with `ssh-add` and used `ssh -J` without `-i` |
+| `Permission denied` when running `ssh` from the web server to the private server | The key exists only on my laptop | Always jump from the laptop with `-J` and never copy the `.pem` to a server |
+| `ls` on the bucket worked but `cp` was denied | The policy had no `s3:GetObject` on `bucket/*` | Added the second statement scoped to the objects |
+| `NoSuchBucket` on the first `aws s3 ls` | I typed the name of the second bucket (`ketan-lab2-…`) instead of the one with the file (`ketan-lab-2-…`) | Set a `BUCKET` variable once and reused it |
+| `Invalid length of parameter Key` on `aws s3 presign` | The `/` before the file name was missing, so the key was empty | Corrected the URI to `s3://$BUCKET/hello.txt` |
 
-## Clean up
+---
 
-Do it in this order, the same day.
+## Validation
 
-1. EC2: terminate both servers and wait until they show **Terminated**.
-2. VPC: delete the endpoint `lab2-vpce-s3`.
-3. VPC: delete the subnets, detach and delete `lab2-igw`, delete the route tables, security groups, and then the VPC `lab2-vpc`.
-4. S3: **Empty** and then **Delete** both buckets (with versioning on, emptying removes all versions).
-5. IAM: delete the role `lab2-ec2-s3-read-role`, then the policy `ab2-s3-read-one-bucket`.
-6. EC2: delete the key pair `lab2-key` if you no longer need it.
-7. Keep the `admins` group and `ketan-admin` for later labs.
-8. Check the Billing console for anything still running.
+### Identity and network
+
+![IAM group](images/01-iam-group.png)
+
+*`admins` group with AdministratorAccess attached.*
+
+<br>
+
+![IAM user](images/02-iam-user.png)
+
+*`ketan-admin`: console access with MFA, no access keys.*
+
+<br>
+
+![VPC](images/03-vpc.png)
+
+*`lab2-vpc` 10.0.0.0/16 with two subnets, three route tables, the internet gateway and the S3 endpoint in the resource map.*
+
+<br>
+
+![Subnets](images/04-subnets.png)
+
+*Public 10.0.1.0/24 and private 10.0.2.0/24 in ap-south-1a.*
+
+<br>
+
+![Internet gateway](images/05-internet-gateway.png)
+
+*`lab2-igw` attached to `lab2-vpc`.*
+
+<br>
+
+![Public route table](images/06-route-public.png)
+
+*`lab2-public-rt`: local route and `0.0.0.0/0` to the internet gateway.*
+
+<br>
+
+![Private route table](images/07-route-private.png)
+
+*`lab2-private-rt`: local route and the S3 prefix list to the gateway endpoint. No internet route.*
+
+<br>
+
+![S3 endpoint](images/08-s3-endpoint.png)
+
+*Gateway endpoint for S3, Available, associated with `lab2-private-rt` only.*
+
+<br>
+
+![Security groups](images/09-security-group.png)
+
+*`lab2-web-sg` with a single inbound SSH rule, next to `lab2-private-sg`.*
+
+---
+
+### Permissions
+
+![IAM policy](images/12-iam-policy.png)
+
+*Customer managed policy with S3 list and read access only.*
+
+<br>
+
+![IAM role](images/11-iam-role.png)
+
+*`lab2-ec2-s3-read-role` for EC2 with the policy attached.*
+
+<br>
+
+![EC2 instances](images/13-ec2-list.png)
+
+*Two running instances. Only the web server has a public IP.*
+
+---
+
+### Access tests
+
+![Allowed tests](images/14-test-allowed.png)
+
+*From the private server: the role name appears in the metadata, the bucket lists and `hello.txt` downloads.*
+
+<br>
+
+![Denied tests](images/15-test-denied.png)
+
+*A different bucket fails with `AccessDenied` on `ListBucket`, and an upload fails with `AccessDenied` on `PutObject`.*
+
+<br>
+
+![Versions](images/10-s3-bucket.png)
+
+*Versioning on: `hello.txt` has two versions after uploading a changed file.*
+
+<br>
+
+![Presigned URL](images/17-presigned-url.png)
+
+*A five-minute presigned URL generated on the private server (the URL itself is redacted because it contains temporary credentials).*
+
+---
+
+## Production hardening
+
+| Area | Change in production |
+|---|---|
+| Access path | Session Manager instead of a jump host and SSH keys, and no public IP on any server (done in Lab 6) |
+| Endpoint | Restrict the endpoint policy to the one bucket, and add a bucket policy that denies access unless the request comes through the endpoint (`aws:SourceVpce`) |
+| Encryption | SSE-KMS with a customer managed key, and a key policy that names the role |
+| Audit | CloudTrail data events on the bucket so object reads are logged |
+| Lifecycle | Lifecycle rules for old versions and a retention period suited to the data |
+| Identity | IAM Identity Center with short-lived sessions instead of an IAM user, and permission boundaries for roles that developers can create |
+| Guardrails | SCPs or account-level Block Public Access, and AWS Config rules for public buckets (done in Lab 6) |
+| Provisioning | Terraform or CloudFormation instead of console clicks |
+
+---
+
+## Clean-up
+
+Everything is deleted the same day. Order matters because AWS blocks deleting resources that still have dependents.
+
+1. Terminate both instances and wait for Terminated.
+2. Delete the endpoint `lab2-vpce-s3`.
+3. Delete the subnets, detach and delete `lab2-igw`, then the route tables, security groups and `lab2-vpc`.
+4. Empty and delete both buckets. With versioning on, emptying removes all versions.
+5. Delete the role `lab2-ec2-s3-read-role`, then the policy `ab2-s3-read-one-bucket`.
+6. Delete the key pair and the `.pem` file from the laptop.
+7. Keep `admins` and `ketan-admin` for later labs.
+8. Check Billing the next day.
