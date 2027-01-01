@@ -1,17 +1,19 @@
 # AWS Lab 5: HTTPS Web Tier on Custom Domain: Route 53, ACM, ALB and Auto Scaling
 
-**Region:** ap-south-1 (Mumbai)
-**AWS services:** Route 53, ACM, Application Load Balancer, EC2 Auto Scaling (launch template, golden AMI), VPC, Security Groups
-**Tools:** dig, curl, Linux (Ubuntu on WSL)
-**Provisioning:** AWS Console. Not codified as IaC (see [Production hardening](#production-hardening))
+- **Region:** ap-south-1 (Mumbai)
+- **AWS services:** Route 53, ACM, Application Load Balancer, EC2 Auto Scaling (launch template, golden AMI), VPC, Security Groups
+- **Tools:** dig, curl, Linux (Ubuntu on WSL)
+- **Provisioning:** AWS Console. Not codified as IaC (see [Production hardening](#production-hardening))
+
+---
 
 ## Summary
 
-Two web servers in private subnets behind an internet-facing Application Load Balancer, served on `ketanlab.in` over HTTPS. DNS is hosted in Route 53 with Alias records at the apex and `www`. TLS terminates on the ALB with a public ACM certificate and HTTP is redirected to HTTPS. The instances launch from a golden AMI through an Auto Scaling group across two AZs, with no public IPs and no outbound internet path.
-
-I verified DNS delegation, certificate issuance, the redirect, traffic distribution across both AZs, and recovery after losing an instance.
+A web application has to be served on a real domain name over HTTPS, with no servers exposed directly. I put two web servers in private subnets behind an internet-facing Application Load Balancer and served them on `ketanlab.in`. DNS is hosted in Route 53 with Alias records at the apex and `www`. TLS terminates on the ALB with a public ACM certificate and HTTP is redirected to HTTPS. The instances launch from a golden AMI through an Auto Scaling group across two AZs, with no public IPs and no outbound internet path. I verified DNS delegation, certificate issuance, the redirect, traffic distribution across both AZs and recovery after losing an instance.
 
 ![Architecture](images/00-architecture.png)
+
+---
 
 ## Architecture
 
@@ -35,6 +37,8 @@ I verified DNS delegation, certificate issuance, the redirect, traffic distribut
 
 No SSH on any instance. IMDSv2 is required.
 
+---
+
 ## Design decisions
 
 - **Registrar and DNS host are separate.** The domain is registered outside AWS. Route 53 hosts the zone and the zone's four nameservers are set on the domain. A recreated hosted zone gets new nameservers, so the delegation has to be updated each time.
@@ -44,6 +48,8 @@ No SSH on any instance. IMDSv2 is required.
 - **Golden AMI.** Software is baked into the image, so private instances need no NAT Gateway and no package downloads at boot. New instances come up identical and fast. The launch template user data only writes the hostname to the home page, which makes load distribution visible.
 - **Private web tier with security group chaining.** Port 80 on the instances is open only to the ALB security group, so there is no direct path to them.
 - **ELB health checks on the ASG.** An instance failing the target group health check is replaced, not only one failing the EC2 status check.
+
+---
 
 ## Implementation
 
@@ -55,6 +61,8 @@ No SSH on any instance. IMDSv2 is required.
 6. Added the HTTPS listener with the certificate, changed HTTP 80 to a 301 redirect and opened the ALB security group to 80 and 443.
 7. Created the apex and `www` Alias records and tested with curl and a browser. Then tested instance loss.
 
+---
+
 ## Issues hit and fixes
 
 | Issue | Cause | Fix |
@@ -62,6 +70,8 @@ No SSH on any instance. IMDSv2 is required.
 | Build instance not reachable, no Apache | User data script partly failed: the content directory was not created, so the file writes failed (found in the instance system log) | Rewrote the script (create directory first, log to a file) and rebuilt the builder instance |
 | ALB timed out from the internet | `lab5-alb-sg` allowed only a CloudFront prefix list as source | Added HTTP 80 and HTTPS 443 from 0.0.0.0/0 |
 | Certificate could not be attached to the ALB | Certificate was created in a different region | Requested a new one in ap-south-1, the ALB's region |
+
+---
 
 ## Validation
 
@@ -154,6 +164,8 @@ I stopped one of the two instances. The site stayed up: the ALB takes an unhealt
 
 *Activity history and the site still answering during the replacement.*
 
+---
+
 ## Clean-up
 
 Order matters: the certificate cannot be deleted while the ALB uses it, and the VPC cannot be deleted while resources remain in it.
@@ -167,8 +179,10 @@ Order matters: the certificate cannot be deleted while the ALB uses it, and the 
 7. **ACM:** delete the ap-south-1 certificate, and any other certificate created for the lab.
 8. **Security groups:** delete `lab5-web-sg`, then `lab5-alb-sg` (and any leftover build group).
 9. **VPC:** delete `lab5-vpc`. This also removes the subnets, route tables and the internet gateway.
-10. **Domain:** We can reuse it.
+10. **Domain:** `ketanlab.in` stays at the registrar and can be reused. Only the Route 53 hosted zone is deleted, so a new zone needs its new nameservers set on the domain.
 11. **Verify:** EC2 (instances, volumes, snapshots, AMIs), Load balancers, Route 53 and ACM are empty in ap-south-1, and Billing shows no new charges the next day.
+
+---
 
 ## Production hardening
 
@@ -184,3 +198,4 @@ Order matters: the certificate cannot be deleted while the ALB uses it, and the 
 | Access | SSM Session Manager for administration |
 | Image pipeline | AMI built in a pipeline (EC2 Image Builder or Packer) and rolled out with an instance refresh |
 | IaC | Terraform or CloudFormation for the zone, certificate, listeners and ASG |
+

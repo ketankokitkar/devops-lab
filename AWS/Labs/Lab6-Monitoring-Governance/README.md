@@ -5,11 +5,15 @@
 - **Tools:** AWS Console, Nginx, curl
 - **Provisioning:** AWS Console. Not codified as IaC (see Production hardening)
 
+---
+
 ## Summary
 
-I built a small two-instance web tier behind an Application Load Balancer and put monitoring, alerting, audit and configuration checks around it. Instances are reached through Session Manager (no SSH, no key pair), alarms notify an SNS topic that emails me, CloudTrail records every API call, and AWS Config evaluates two managed rules. A monthly budget guards the cost side. I generated real 4xx and 5xx traffic to trigger the alarms and captured the alarm state, logs and emails as evidence.
+A running service is only useful if I know when it breaks and can prove what changed. I built a two-instance web tier behind an Application Load Balancer and put monitoring, alerting, audit and configuration checks around it. Instances are reached through Session Manager (no SSH, no key pair), alarms notify an SNS topic that emails me, CloudTrail records every API call and AWS Config evaluates two managed rules. A monthly budget guards the cost side. I generated real 4xx and 5xx traffic to trigger the alarms and captured the alarm state, logs and emails as evidence.
 
 > **Note:** the instances run in public subnets with public IPv4 addresses only to keep this demonstration simple. In production they belong in private subnets with the ALB as the only public entry point (see Production hardening).
+
+---
 
 ## Architecture
 
@@ -31,6 +35,8 @@ I built a small two-instance web tier behind an Application Load Balancer and pu
 | Governance | AWS Config rules `restricted-ssh` and `s3-bucket-public-read-prohibited` |
 | Config and cost | Parameter Store `/lab6/app/message`, budget `lab6-monthly` |
 
+---
+
 ## Design decisions
 
 - **Session Manager instead of SSH.** No inbound port 22 and no key pair. Access is controlled by IAM and every session is recorded in CloudTrail.
@@ -40,6 +46,8 @@ I built a small two-instance web tier behind an Application Load Balancer and pu
 - **Statistic chosen per metric type.** Counts use Sum, health uses Maximum, utilisation uses Average over two periods.
 - **Missing data is treated as not breaching** on the ALB alarms, because the ALB publishes no datapoint when there is no traffic.
 - **ELB health checks on the ASG.** An instance that fails the target group health check is replaced, not just removed from the load balancer.
+
+---
 
 ## Implementation
 
@@ -62,6 +70,8 @@ Alarm settings:
 | `lab6-unhealthy-hosts` | `UnHealthyHostCount` (target group `lab6-tg`) | Maximum | >= 1, 1 of 1 | 1 min |
 | `lab6-cpu-high` | `CPUUtilization` (ASG `lab6-asg`) | Average | > 60, 2 of 2 | 5 min |
 
+---
+
 ## Issues hit and fixes
 
 | Issue | Cause | Fix |
@@ -70,6 +80,8 @@ Alarm settings:
 | First load test did not trigger the 4xx alarms | `/error` returns 500, which is a 5xx and is not counted by `Target_4XX_Count` | Ran a second loop against an unknown path (404) next to the `/error` loop |
 | Log alarm and ALB alarm react to different test traffic | The log filter pattern `" 500 "` counts 500 responses (from `/error`), while the ALB alarm counts target 4xx responses (from the unknown path) | Ran both loops, so each alarm fires from its own traffic. In production I would name each filter after what it matches and use a status-field pattern such as `[ip, id, user, ts, request, status=4*, size, ref, agent, xff]` |
 | ALB metrics lagged the log alarm | ALB metrics reach CloudWatch a few minutes after the request | Waited, then verified from the alarm graph rather than the state list |
+
+---
 
 ## Validation
 
@@ -237,6 +249,8 @@ Alarm settings:
 
 <br>
 
+---
+
 ## Production hardening
 
 | Area | Change in production |
@@ -251,6 +265,8 @@ Alarm settings:
 | Session Manager | Session logging to S3 or CloudWatch Logs, IAM conditions on who can start sessions |
 | Cost | Budget actions, Cost Anomaly Detection and cost allocation tags |
 | Provisioning | Terraform or CloudFormation instead of console clicks, with the alarms and dashboard defined as code |
+
+---
 
 ## Clean-up
 
@@ -267,3 +283,4 @@ Everything is deleted the same day. The budget is kept because it costs nothing.
 9. Delete the IAM role `lab6-ec2-role` (and its instance profile).
 10. Delete the security groups, route table, internet gateway, subnets and `lab6-vpc`.
 11. Check Billing the next day for leftovers (public IPv4 addresses, ALB hours, S3 buckets).
+

@@ -5,9 +5,13 @@
 - **Tools:** AWS Console, CloudShell, Python 3 with boto3
 - **Provisioning:** AWS Console. Not codified as IaC (see Production hardening)
 
+---
+
 ## Summary
 
-I built an event-driven order pipeline where the producer publishes once and does not wait for any consumer. An SNS topic fans each order out to two SQS queues. A Lambda function consumes one queue, and the second queue keeps an untouched copy of every order for audit. Orders that fail three times are moved to a dead-letter queue (DLQ), and a CloudWatch alarm on that queue emails me through a second SNS topic. I published five valid orders and one deliberately broken order (#99) and captured the fan-out, the retries, the DLQ and the alarm email as evidence.
+Order processing should keep working when one consumer is slow or fails, and one bad message should not block the good ones. I built an event-driven order pipeline where the producer publishes once and does not wait for any consumer. An SNS topic fans each order out to two SQS queues. A Lambda function consumes one queue, and the second queue keeps an untouched copy of every order for audit. Orders that fail three times are moved to a dead-letter queue (DLQ), and a CloudWatch alarm on that queue emails me through a second SNS topic. I published five valid orders and one deliberately broken order (#99) and captured the fan-out, the retries, the DLQ and the alarm email as evidence.
+
+---
 
 ## Architecture
 
@@ -29,6 +33,8 @@ I built an event-driven order pipeline where the producer publishes once and doe
 | Alerting | CloudWatch alarm `lab7-dlq-not-empty` publishing to SNS topic `lab7-alerts` (email subscription) |
 | Logs | CloudWatch log group `/aws/lambda/lab7-order-processor` |
 
+---
+
 ## Design decisions
 
 - **SNS in front of SQS, not direct to Lambda.** The producer publishes once and does not know who consumes. Adding another consumer means adding a subscription, not changing the producer.
@@ -39,6 +45,8 @@ I built an event-driven order pipeline where the producer publishes once and doe
 - **Alarm on the DLQ depth.** The alarm fires on `ApproximateNumberOfMessagesVisible >= 1` with the Maximum statistic and treats missing data as not breaching, because an empty queue publishes no datapoint.
 - **Resource policy vs identity policy kept separate.** The queue access policy lets SNS send into the queue (resource policy). The Lambda role lets the function read and delete from the queue and write logs (identity policy).
 - **Default SSE-SQS encryption.** An AWS managed KMS key on a queue would block SNS from delivering into it, so the queues use the default SQS-owned key.
+
+---
 
 ## Implementation
 
@@ -57,12 +65,16 @@ Alarm settings:
 |---|---|---|---|---|---|
 | `lab7-dlq-not-empty` | `AWS/SQS` `ApproximateNumberOfMessagesVisible` (QueueName `lab7-orders-dlq`) | Maximum | >= 1, 1 of 1 | 1 min | Treated as good |
 
+---
+
 ## Issues hit and fixes
 
 | Issue | Cause | Fix |
 |---|---|---|
 | Alarm stayed in Insufficient data for a long time and went straight from INSUFFICIENT_DATA to ALARM | SQS only publishes metrics for active queues, so an idle DLQ has no datapoints and the first one arrives a few minutes after the message lands | Waited and read the alarm graph and history instead of the state list. Treating missing data as good keeps the empty queue from alarming |
 | Message counts looked wrong while polling a queue | A polled message is hidden for the visibility timeout and shows as in flight, so Messages available can drop to 0 | Took the counts from the Queues list after the timeout expired, and read the receive counts in the poll results |
+
+---
 
 ## Validation
 
@@ -196,6 +208,8 @@ Alarm settings:
 
 *The notification delivered through `lab7-alerts`, state change INSUFFICIENT_DATA to ALARM.*
 
+---
+
 ## Production hardening
 
 | Area | Change in production |
@@ -210,6 +224,8 @@ Alarm settings:
 | Observability | Structured JSON logs, a metric filter on error logs, X-Ray tracing and a dashboard for queue depth and function errors |
 | Provisioning | Terraform or CloudFormation instead of console clicks, with the redrive policy and alarms defined as code |
 
+---
+
 ## Clean-up
 
 Everything is deleted the same day.
@@ -221,3 +237,4 @@ Everything is deleted the same day.
 5. Delete the IAM role `lab7-lambda-role`.
 6. Remove `publish.py` from CloudShell.
 7. Check Billing the next day for leftovers.
+

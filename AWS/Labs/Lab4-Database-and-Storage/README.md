@@ -1,15 +1,19 @@
 # AWS Lab 4: Highly Available MySQL on RDS with Read Scaling, Backup/Restore and Shared Storage
 
-**Region:** ap-south-1 (Mumbai)
-**AWS services:** VPC, EC2, RDS (MySQL, Multi-AZ, read replica), EBS, EFS, Security Groups
-**Tools:** MySQL client, Linux (Ubuntu), SSH
-**Provisioning:** AWS Console. Not codified as IaC (see [Production hardening](#production-hardening-not-implemented-in-this-lab)).
+- **Region:** ap-south-1 (Mumbai)
+- **AWS services:** VPC, EC2, RDS (MySQL, Multi-AZ, read replica), EBS, EFS, Security Groups
+- **Tools:** MySQL client, Linux (Ubuntu), SSH
+- **Provisioning:** AWS Console. Not codified as IaC (see [Production hardening](#production-hardening-not-implemented-in-this-lab)).
+
+---
 
 ## Summary
 
-A two-tier setup in a custom VPC: web servers in a public subnet, a MySQL database in private subnets with no internet path. The database runs Multi-AZ for availability and has a read replica for read scaling. The lab tests the failure and recovery paths, not just the happy path: forced failover, snapshot restore, a read-only replica, EBS recovery into another AZ, and a shared EFS file system mounted on two servers.
+A database has to survive the loss of a server or an Availability Zone, recover from mistakes and scale reads, while staying unreachable from the internet. I built a two-tier setup in a custom VPC: web servers in a public subnet and a MySQL database in private subnets with no internet path. The database runs Multi-AZ for availability and has a read replica for read scaling. I tested the failure and recovery paths, not just the happy path: forced failover, snapshot restore, a read-only replica, EBS recovery into another AZ and a shared EFS file system mounted on two servers.
 
 ![Architecture](images/00-architecture.png)
+
+---
 
 ## Architecture
 
@@ -33,6 +37,8 @@ A two-tier setup in a custom VPC: web servers in a public subnet, a MySQL databa
 | `lab4-db-sg` | MySQL 3306 | `lab4-web-sg` |
 | `lab4-efs-sg` | NFS 2049 | `lab4-web-sg` |
 
+---
+
 ## Design decisions
 
 - **Multi-AZ for availability, read replica for read scaling.** They solve different problems. The Multi-AZ standby is a synchronous copy that cannot serve queries and exists to take over. The replica is asynchronous, has its own endpoint and serves reads, but can lag.
@@ -42,7 +48,9 @@ A two-tier setup in a custom VPC: web servers in a public subnet, a MySQL databa
 - **EBS for single-server block storage, EFS for shared files.** EBS lives in one AZ and needs a snapshot to move. EFS is regional and mounts on several servers at once.
 - **Restore creates a new instance.** A snapshot restore returns a new endpoint, so the application has to be repointed. This is why restore is treated as recovery, not failover.
 
-## Build notes
+---
+
+## Implementation
 
 1. Created the VPC, subnets, route tables and security groups.
 2. Launched the web server in the public subnet and installed the MySQL client.
@@ -54,6 +62,8 @@ A two-tier setup in a custom VPC: web servers in a public subnet, a MySQL databa
 8. Created the EFS file system and mounted it on two servers.
 
 Multi-AZ is not part of the AWS free tier. Reproducing this lab needs a paid-plan account.
+
+---
 
 ## Validation
 
@@ -125,7 +135,17 @@ Created `lab4-efs` with a mount target in 1a. Mounting failed at first because t
 ![VPC DNS settings](images/25-vpc-dns-settings.png)
 ![EFS mounted and shared file](images/26-efs-mounted-and-shared-file.png)
 
-## Cost and clean-up
+---
+
+## Issues hit and fixes
+
+| Issue | Cause | Fix |
+|---|---|---|
+| EFS mount failed, the file system name did not resolve | DNS hostnames were disabled on `lab4-vpc`, so the EFS DNS name could not resolve | Enabled DNS hostnames on the VPC and mounted again on both servers |
+
+---
+
+## Clean-up
 
 The main cost drivers were the Multi-AZ primary, the read replica and the restored instance, followed by EFS and snapshots. Resources are torn down in dependency order:
 
@@ -135,6 +155,8 @@ The main cost drivers were the Multi-AZ primary, the read replica and the restor
 4. **EBS:** delete `lab4-data`, the volume restored in 1b, and the snapshot `lab4-data-snap`. Volumes and snapshots are billed after the instance is gone.
 5. **EFS:** delete the mount target, wait until it is gone, then delete `lab4-efs`.
 6. **Networking:** delete the DB subnet groups, then the security groups, then the subnets and route tables, detach and delete `lab4-igw`, and finally delete `lab4-vpc`.
+
+---
 
 ## Production hardening (not implemented in this lab)
 
@@ -148,6 +170,9 @@ The main cost drivers were the Multi-AZ primary, the read replica and the restor
 | Manual EBS mount, not persistent across reboot | `fstab` entry by UUID with `nofail` |
 | Built by clicking in the console | Terraform, so the stack is repeatable, reviewable and version controlled |
 
-## Notes
+---
+
+## Naming note
 
 The DB subnet group in use is named `ab4-db-subnet-group`, a typo for `lab4-`. A correctly named `lab4-db-subnet-group` was also created but not used.
+
