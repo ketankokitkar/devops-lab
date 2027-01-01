@@ -49,7 +49,7 @@ Console-built labs covering compute, networking, identity, storage, databases, D
 **Built:** a custom VPC (10.0.0.0/16) with a public subnet for a web server on an Elastic IP and a private subnet for a database host with no inbound path. A NAT Gateway gives the private tier outbound access only. Security groups and network ACLs are layered per tier.
 **Proof:** the web page is served through the Elastic IP, and the private server's outbound IP matches the NAT Gateway's address.
 
-<img src="Lab1-VPC-EC2/images/00-architecture.png" alt="Lab 1 architecture" width="500">
+<img src="Lab1-VPC-EC2/images/architecture.png" alt="Lab 1 architecture" width="500">
 
 ---
 
