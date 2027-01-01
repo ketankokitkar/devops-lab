@@ -1,15 +1,17 @@
-# AWS Lab 0: Node.js Application Deployment on EC2
+# AWS Lab 0: Manual Deployment of a Node.js Application on EC2
 
 - **Region:** eu-north-1 (Stockholm)
 - **AWS services:** EC2, Security Groups, key pairs
 - **Tools:** Ubuntu 24.04, Node.js 22, npm, Git, MobaXterm (SSH)
 - **Provisioning:** AWS Console. Not codified as IaC (see [Production hardening](#production-hardening))
 
+---
+
 ## Summary
 
-A Node.js web application deployed by hand on a single Ubuntu EC2 instance and exposed to the internet on a custom port. The instance has a public IP, SSH access with a key pair, and a security group that allows the application port only from my IP. Secrets live in a `.env` file that is excluded from Git.
+A web application has to run on a server I control and be reachable from a browser, without exposing the server to everyone. I deployed a Node.js application by hand on a single Ubuntu EC2 instance and published it on a custom port. SSH uses a key pair, the application port is open only to my own IP, and configuration and secrets live in a `.env` file that is kept out of Git. This is the baseline deployment that the later labs improve on with VPC design, load balancing and Auto Scaling.
 
-This was my first end-to-end deployment on EC2, before moving to VPC design, load balancing and Auto Scaling in later labs.
+---
 
 ## Architecture
 
@@ -32,17 +34,21 @@ Node.js application (port 3000)
 | Runtime | Node.js v22.22.0, npm 9.2.0, Git 2.53.0 |
 | Application | Sample Node.js app, source: [verma-kunal/AWS-Session](https://github.com/verma-kunal/AWS-Session) |
 
+---
+
 ## Design decisions
 
 - **Application port restricted to My IP.** The app was for testing, so it is not open to the internet. The source is a single IP, not `0.0.0.0/0`.
 - **Key pair for SSH.** No password login. The private key stays on my machine and is never committed.
 - **Configuration through environment variables.** Port, static directory and API keys come from `.env`. The file is in `.gitignore`, and the payment keys were left empty for the first deployment.
-- **Single instance, public subnet.** Deliberately simple. Availability, TLS and scaling are covered in the later labs.
+- **Single instance in a public subnet.** Deliberately simple. Availability, TLS and scaling are covered in the later labs.
+
+---
 
 ## Implementation
 
 1. Launched an Ubuntu t3.micro instance in eu-north-1 with a new key pair, and connected over SSH from MobaXterm.
-2. Updated the package index and verified Git, Node.js and npm versions.
+2. Updated the package index and verified the Git, Node.js and npm versions.
 3. Cloned the application repository.
 4. Created `.env` (port, static directory, empty API keys).
 5. Installed dependencies with `npm install`.
@@ -59,6 +65,21 @@ npm install
 npm run start     # Server listening on port: 3000
 ```
 
+---
+
+## Validation
+
+This was the first lab and I did not capture screenshots, so the checks are recorded as commands and results.
+
+| Check | Command or action | Result |
+|---|---|---|
+| Runtime installed | `git --version && node --version && npm --version` | Git 2.53.0, Node.js v22.22.0, npm 9.2.0 |
+| Application starts | `npm run start` | `Server listening on port: 3000` |
+| Reachable from my IP | Open `http://<public-ip>:3000` | The application loads |
+| Secrets kept out of Git | `.env` listed in `.gitignore` | No keys in the repository |
+
+---
+
 ## Operations notes
 
 | Task | How |
@@ -68,10 +89,7 @@ npm run start     # Server listening on port: 3000
 | Public IP after stop and start | Changes. An Elastic IP keeps it fixed |
 | Cost while stopped | Compute stops. EBS storage and any public IPv4 address are still billed |
 
-## Security notes
-
-- `.env` is excluded from Git. No AWS credentials, SSH private keys or API keys are committed.
-- Port 3000 and SSH are limited to a single source IP.
+---
 
 ## Production hardening
 
@@ -88,10 +106,21 @@ npm run start     # Server listening on port: 3000
 | Observability | CloudWatch agent for logs and metrics, alarms on instance status |
 | IaC | Terraform or CloudFormation for the instance and security group |
 
+---
+
+## Security notes
+
+- `.env` is excluded from Git. No AWS credentials, SSH private keys or API keys are committed.
+- Port 3000 and SSH are limited to a single source IP.
+
+---
+
 ## Clean-up
 
-1. Terminate the EC2 instance (stopping is not enough if the lab is finished).
+Everything is deleted the same day.
+
+1. Terminate the EC2 instance (stopping is not enough once the lab is finished).
 2. Delete the security group created for the instance.
 3. Delete the key pair in EC2 and remove the `.pem` file from the local machine.
 4. Release any Elastic IP that was allocated.
-5. Check EC2 volumes and snapshots in eu-north-1 are empty.
+5. Check that EC2 volumes and snapshots in eu-north-1 are empty.

@@ -9,7 +9,7 @@
 
 ## Summary
 
-I set up an EC2 instance in a private subnet that can read exactly one S3 bucket, with no access keys stored on it and no NAT gateway. The instance gets short-lived credentials from an IAM role attached at launch, and it reaches S3 through a gateway endpoint in its route table. A second instance in the public subnet has no role, so it gets nothing even though it sits in the same VPC. I proved the boundary with allowed and denied tests, then checked versioning and presigned URLs on the same bucket.
+A server in a private subnet has to read files from S3 without holding access keys, without an internet route and without being able to read anything else. I solved it with an IAM role that gives the instance temporary credentials scoped to listing one bucket and reading its objects, plus an S3 gateway endpoint in the private route table that provides a free network path to S3 with no NAT gateway. A second instance in the same VPC has no role attached. I proved the boundary with allowed and denied tests from the private server, then checked versioning and presigned URLs on the same bucket.
 
 ---
 

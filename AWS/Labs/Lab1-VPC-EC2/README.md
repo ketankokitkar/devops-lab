@@ -9,7 +9,7 @@
 
 ## Summary
 
-I built a two-tier network from scratch: a public subnet with a web server on an Elastic IP and a private subnet with a database server that has no public address. The private server reaches the internet only through a NAT gateway, and I reach it by SSH through the web server as a jump host. Security groups protect the servers (stateful) and custom network ACLs protect the subnets (stateless). I verified the design with positive tests (page loads, NAT egress IP) and negative tests (direct SSH to the private server fails, a NACL deny rule blocks a port the security group allows).
+A database server should not be reachable from the internet, yet it still needs to download updates. I built a two-tier network that does both. The public subnet holds an Apache web server on an Elastic IP and a NAT gateway. The private subnet holds a database server with no public IP and no inbound route, which reaches the internet only through the NAT gateway and is administered through the web server as a jump host. Security groups (stateful) protect the servers and custom network ACLs (stateless) protect the subnets. I verified it with the web page served through the Elastic IP and with the private server's outbound address matching the NAT gateway's Elastic IP.
 
 > **Note:** the NAT gateway and every public IPv4 address bill by the hour. The lab was deleted the same day.
 
